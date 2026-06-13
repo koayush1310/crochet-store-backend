@@ -1,0 +1,10 @@
+const generateOrderId = () => {
+  const random =
+    Math.floor(
+      100000 + Math.random() * 900000
+    );
+
+  return `CRCH-${random}`;
+};
+
+export default generateOrderId;
