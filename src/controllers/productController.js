@@ -26,7 +26,6 @@ export const createProduct = async (
       price,
       discountPrice,
       category,
-      stock,
       featured,
       images,
     });
