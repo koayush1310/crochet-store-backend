@@ -1,9 +1,23 @@
+
 import bcrypt from "bcryptjs";
 import User from "../models/User.js";
 import generateToken from "../utils/generateToken.js";
+import validatePassword from "../utils/validatePassword.js";
+
+// Register User
 export const registerUser = async (req, res) => {
   try {
     const { name, email, password, phone } = req.body;
+
+    // Password Validation
+    const passwordError = validatePassword(password);
+
+    if (passwordError) {
+      return res.status(400).json({
+        success: false,
+        message: passwordError,
+      });
+    }
 
     const userExists = await User.findOne({ email });
 
@@ -26,11 +40,16 @@ export const registerUser = async (req, res) => {
       phone,
     });
 
+    // Remove password from response
+    const userData = user.toObject();
+    delete userData.password;
+
     res.status(201).json({
       success: true,
       token: generateToken(user._id, user.role),
-      user,
+      user: userData,
     });
+
   } catch (error) {
     res.status(500).json({
       success: false,
@@ -38,6 +57,8 @@ export const registerUser = async (req, res) => {
     });
   }
 };
+
+// Login User
 export const loginUser = async (req, res) => {
   try {
     const { email, password } = req.body;
@@ -57,14 +78,19 @@ export const loginUser = async (req, res) => {
       });
     }
 
+    // Remove password from response
+    const userData = user.toObject();
+    delete userData.password;
+
     res.json({
       success: true,
       token: generateToken(
         user._id,
         user.role
       ),
-      user,
+      user: userData,
     });
+
   } catch (error) {
     res.status(500).json({
       success: false,
@@ -72,10 +98,9 @@ export const loginUser = async (req, res) => {
     });
   }
 };
-export const getProfile = async (
-  req,
-  res
-) => {
+
+// Get Profile
+export const getProfile = async (req, res) => {
   try {
     const user = await User.findById(
       req.user.id
@@ -85,6 +110,7 @@ export const getProfile = async (
       success: true,
       user,
     });
+
   } catch (error) {
     res.status(500).json({
       success: false,
@@ -93,96 +119,82 @@ export const getProfile = async (
   }
 };
 
-export const updateProfile =
-  async (req, res) => {
-    try {
-      const {
+// Update Profile
+export const updateProfile = async (req, res) => {
+  try {
+    const { name, phone } = req.body;
+
+    const user = await User.findByIdAndUpdate(
+      req.user.id,
+      {
         name,
         phone,
-      } = req.body;
+      },
+      {
+        new: true,
+      }
+    ).select("-password");
 
-      const user =
-        await User.findByIdAndUpdate(
-          req.user.id,
-          {
-            name,
-            phone,
-          },
-          {
-            new: true,
-          }
-        ).select("-password");
+    res.json({
+      success: true,
+      user,
+    });
 
-      res.json({
-        success: true,
-        user,
-      });
-    } catch (error) {
-      res.status(500).json({
-        success: false,
-        message: error.message,
-      });
-    }
-  };
+  } catch (error) {
+    res.status(500).json({
+      success: false,
+      message: error.message,
+    });
+  }
+};
 
-export const addAddress =
-  async (req, res) => {
-    try {
-      const user =
-        await User.findById(
-          req.user.id
-        );
+// Add Address
+export const addAddress = async (req, res) => {
+  try {
+    const user = await User.findById(
+      req.user.id
+    );
 
-      user.addresses.push(
-        req.body
-      );
+    user.addresses.push(req.body);
 
-      await user.save();
+    await user.save();
 
-      res.json({
-        success: true,
-        addresses:
-          user.addresses,
-      });
-    } catch (error) {
-      res.status(500).json({
-        success: false,
-        message: error.message,
-      });
-    }
-  };
+    res.json({
+      success: true,
+      addresses: user.addresses,
+    });
 
-export const deleteAddress =
-  async (req, res) => {
-    try {
-      const user =
-        await User.findById(
-          req.user.id
-        );
+  } catch (error) {
+    res.status(500).json({
+      success: false,
+      message: error.message,
+    });
+  }
+};
 
-      user.addresses =
-        user.addresses.filter(
-          (
-            address,
-            index
-          ) =>
-            index !==
-            Number(
-              req.params.index
-            )
-        );
+// Delete Address
+export const deleteAddress = async (req, res) => {
+  try {
+    const user = await User.findById(
+      req.user.id
+    );
 
-      await user.save();
+    user.addresses = user.addresses.filter(
+      (address, index) =>
+        index !== Number(req.params.index)
+    );
 
-      res.json({
-        success: true,
-        addresses:
-          user.addresses,
-      });
-    } catch (error) {
-      res.status(500).json({
-        success: false,
-        message: error.message,
-      });
-    }
-  };
+    await user.save();
+
+    res.json({
+      success: true,
+      addresses: user.addresses,
+    });
+
+  } catch (error) {
+    res.status(500).json({
+      success: false,
+      message: error.message,
+    });
+  }
+};
