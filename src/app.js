@@ -1,3 +1,4 @@
+
 import express from "express";
 import cors from "cors";
 import morgan from "morgan";
@@ -21,18 +22,29 @@ const app = express();
 // Security
 app.use(helmet());
 
+// CORS must run before the rate limiter
+app.use(cors());
+
+// Request Logging
+app.use(morgan("dev"));
+
+// Rate Limiting
 const limiter = rateLimit({
   windowMs: 15 * 60 * 1000,
   max: 100,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: {
+    success: false,
+    message: "Too many requests. Please try again later.",
+  },
 });
 
 app.use(limiter);
 
 // General Middleware
-app.use(cors());
 app.use(express.json());
 app.use(express.urlencoded({ extended: true }));
-app.use(morgan("dev"));
 
 // Routes
 app.use("/api/auth", authRoutes);
@@ -61,7 +73,7 @@ app.use((req, res) => {
   });
 });
 
-// Error Middleware MUST BE LAST
+// Error Middleware
 app.use(errorMiddleware);
 
 export default app;
