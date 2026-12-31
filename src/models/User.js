@@ -1,3 +1,4 @@
+
 import mongoose from "mongoose";
 
 const addressSchema = new mongoose.Schema(
@@ -25,11 +26,21 @@ const userSchema = new mongoose.Schema(
       required: true,
       unique: true,
       lowercase: true,
+      trim: true,
     },
 
     password: {
       type: String,
-      required: true,
+      required: function () {
+        return !this.googleId;
+      },
+    },
+
+    googleId: {
+      type: String,
+      unique: true,
+      sparse: true,
+      select: false,
     },
 
     phone: {
@@ -40,6 +51,16 @@ const userSchema = new mongoose.Schema(
       type: String,
       enum: ["user", "admin"],
       default: "user",
+    },
+
+    isEmailVerified: {
+      type: Boolean,
+      default: false,
+    },
+
+    tokenVersion: {
+      type: Number,
+      default: 0,
     },
 
     addresses: [addressSchema],

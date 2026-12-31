@@ -6,6 +6,7 @@ const productSchema = new mongoose.Schema(
       type: String,
       required: true,
       trim: true,
+      maxlength: 120,
     },
 
     slug: {
@@ -17,22 +18,42 @@ const productSchema = new mongoose.Schema(
     description: {
       type: String,
       required: true,
+      trim: true,
+      maxlength: 4000,
     },
 
     price: {
       type: Number,
       required: true,
+      min: 0,
+      max: 1000000,
+      validate: Number.isFinite,
     },
 
     discountPrice: {
       type: Number,
       default: 0,
+      min: 0,
+      max: 1000000,
+
+      validate: {
+        validator: function (value) {
+          return (
+            Number.isFinite(value) &&
+            value <= this.price
+          );
+        },
+
+        message:
+          "Discount price cannot exceed product price",
+      },
     },
 
     category: {
       type: mongoose.Schema.Types.ObjectId,
       ref: "Category",
       required: true,
+      index: true,
     },
 
     images: [
@@ -50,15 +71,20 @@ const productSchema = new mongoose.Schema(
     rating: {
       type: Number,
       default: 0,
+      min: 0,
+      max: 5,
     },
 
     numReviews: {
       type: Number,
       default: 0,
+      min: 0,
     },
   },
   {
     timestamps: true,
+
+    optimisticConcurrency: true,
   }
 );
 

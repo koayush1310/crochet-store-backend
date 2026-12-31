@@ -12,6 +12,12 @@ import adminMiddleware from "../middleware/adminMiddleware.js";
 
 const router = express.Router();
 
+router.use((req, res, next) => {
+  res.set("Cache-Control", "no-store");
+
+  next();
+});
+
 router.post(
   "/",
   authMiddleware,

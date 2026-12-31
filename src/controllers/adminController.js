@@ -57,7 +57,7 @@ export const getDashboardStats = async (
   } catch (error) {
     res.status(500).json({
       success: false,
-      message: error.message,
+      message: "Unable to load dashboard statistics",
     });
   }
 };
@@ -65,12 +65,14 @@ export const getDashboardStats = async (
 export const getRecentOrders =
   async (req, res) => {
     try {
-      const orders =
-        await Order.find()
-          .sort({
-            createdAt: -1,
-          })
-          .limit(10);
+      const orders = await Order.find()
+        .select(
+          "orderId customerName status totalPrice createdAt"
+        )
+        .sort({
+          createdAt: -1,
+        })
+        .limit(10);
 
       res.json({
         success: true,
@@ -79,7 +81,7 @@ export const getRecentOrders =
     } catch (error) {
       res.status(500).json({
         success: false,
-        message: error.message,
+        message: "Unable to fetch recent orders",
       });
     }
   };
@@ -129,7 +131,7 @@ export const getMonthlyRevenue =
     } catch (error) {
       res.status(500).json({
         success: false,
-        message: error.message,
+        message: "Unable to fetch monthly revenue",
       });
     }
   };
@@ -169,7 +171,7 @@ export const getTopProducts =
     } catch (error) {
       res.status(500).json({
         success: false,
-        message: error.message,
+        message: "Unable to fetch top products",
       });
     }
   };

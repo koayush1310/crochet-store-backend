@@ -1,14 +1,69 @@
-import Contact from "../models/Contact.js";
+import Contact, {
+  CONTACT_STATUSES,
+} from "../models/Contact.js";
+
+import {
+  CatalogError,
+  isValidId,
+  validateBody,
+  validateText,
+} from "../utils/catalogValidation.js";
+
+import handleApiError from "../utils/handleApiError.js";
+
+// ==========================================
+// CREATE CONTACT ENQUIRY
+// ==========================================
 
 export const createContact =
   async (req, res) => {
     try {
-      const {
-        name,
-        email,
-        phone,
-        message,
-      } = req.body;
+      validateBody(req.body);
+
+      const name = validateText(
+        req.body.name,
+        "Name",
+        100
+      );
+
+      const email = validateText(
+        req.body.email,
+        "Email",
+        254
+      ).toLowerCase();
+
+      const phone = validateText(
+        req.body.phone,
+        "Phone",
+        30
+      );
+
+      const message = validateText(
+        req.body.message,
+        "Message",
+        2000
+      );
+
+      if (
+        !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)
+      ) {
+        throw new CatalogError(
+          "Please enter a valid email address"
+        );
+      }
+
+      const phoneDigits =
+        phone.replace(/\D/g, "");
+
+      if (
+        !/^\+?[0-9 ()-]+$/.test(phone) ||
+        phoneDigits.length < 7 ||
+        phoneDigits.length > 15
+      ) {
+        throw new CatalogError(
+          "Please enter a valid phone number"
+        );
+      }
 
       const contact =
         await Contact.create({
@@ -16,19 +71,34 @@ export const createContact =
           email,
           phone,
           message,
+
+          status: "new",
         });
 
-      res.status(201).json({
+      return res.status(201).json({
         success: true,
-        contact,
+
+        message:
+          "Message sent successfully",
+
+        contact: {
+          _id: contact._id,
+          status: contact.status,
+        },
       });
+
     } catch (error) {
-      res.status(500).json({
-        success: false,
-        message: error.message,
-      });
+      return handleApiError(
+        res,
+        error,
+        "Unable to send message"
+      );
     }
   };
+
+// ==========================================
+// GET CONTACTS - ADMIN ONLY
+// ==========================================
 
 export const getContacts =
   async (req, res) => {
@@ -38,59 +108,118 @@ export const getContacts =
           createdAt: -1,
         });
 
-      res.json({
+      return res.json({
         success: true,
         contacts,
       });
+
     } catch (error) {
-      res.status(500).json({
-        success: false,
-        message: error.message,
-      });
+      return handleApiError(
+        res,
+        error,
+        "Unable to fetch enquiries"
+      );
     }
   };
+
+// ==========================================
+// UPDATE CONTACT STATUS
+// ==========================================
 
 export const updateContactStatus =
   async (req, res) => {
     try {
-      const { status } =
-        req.body;
+      const { status } = req.body ?? {};
+
+      if (!isValidId(req.params.id)) {
+        throw new CatalogError(
+          "Invalid contact ID"
+        );
+      }
+
+      if (
+        typeof status !== "string" ||
+        !CONTACT_STATUSES.includes(status)
+      ) {
+        throw new CatalogError(
+          "Invalid contact status"
+        );
+      }
 
       const contact =
         await Contact.findByIdAndUpdate(
           req.params.id,
-          { status },
-          { new: true }
+
+          {
+            $set: {
+              status,
+            },
+          },
+
+          {
+            new: true,
+            runValidators: true,
+          }
         );
 
-      res.json({
+      if (!contact) {
+        throw new CatalogError(
+          "Contact enquiry not found",
+          404
+        );
+      }
+
+      return res.json({
         success: true,
         contact,
       });
+
     } catch (error) {
-      res.status(500).json({
-        success: false,
-        message: error.message,
-      });
+      return handleApiError(
+        res,
+        error,
+        "Unable to update enquiry"
+      );
     }
   };
+
+// ==========================================
+// DELETE CONTACT
+// ==========================================
 
 export const deleteContact =
   async (req, res) => {
     try {
-      await Contact.findByIdAndDelete(
-        req.params.id
-      );
+      if (!isValidId(req.params.id)) {
+        throw new CatalogError(
+          "Invalid contact ID"
+        );
+      }
 
-      res.json({
+      const contact =
+        await Contact.findByIdAndDelete(
+          req.params.id
+        );
+
+      if (!contact) {
+        throw new CatalogError(
+          "Contact enquiry not found",
+          404
+        );
+      }
+
+      return res.json({
         success: true,
+
         message:
-          "Contact deleted successfully",
+          "Enquiry deleted successfully",
       });
+
     } catch (error) {
-      res.status(500).json({
-        success: false,
-        message: error.message,
-      });
+      return handleApiError(
+        res,
+        error,
+        "Unable to delete enquiry"
+      );
     }
   };

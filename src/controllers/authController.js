@@ -1,72 +1,42 @@
 
 import bcrypt from "bcryptjs";
+
 import User from "../models/User.js";
 import generateToken from "../utils/generateToken.js";
-import validatePassword from "../utils/validatePassword.js";
+import sanitizeUser from "../utils/sanitizeUser.js";
 
-// Register User
-export const registerUser = async (req, res) => {
-  try {
-    const { name, email, password, phone } = req.body;
+// ==========================================
+// LOGIN USER
+// ==========================================
 
-    // Password Validation
-    const passwordError = validatePassword(password);
-
-    if (passwordError) {
-      return res.status(400).json({
-        success: false,
-        message: passwordError,
-      });
-    }
-
-    const userExists = await User.findOne({ email });
-
-    if (userExists) {
-      return res.status(400).json({
-        success: false,
-        message: "User already exists",
-      });
-    }
-
-    const hashedPassword = await bcrypt.hash(
-      password,
-      10
-    );
-
-    const user = await User.create({
-      name,
-      email,
-      password: hashedPassword,
-      phone,
-    });
-
-    // Remove password from response
-    const userData = user.toObject();
-    delete userData.password;
-
-    res.status(201).json({
-      success: true,
-      token: generateToken(user._id, user.role),
-      user: userData,
-    });
-
-  } catch (error) {
-    res.status(500).json({
-      success: false,
-      message: error.message,
-    });
-  }
-};
-
-// Login User
 export const loginUser = async (req, res) => {
   try {
-    const { email, password } = req.body;
+    const { email, password } =
+      req.body ?? {};
 
-    const user = await User.findOne({ email });
+    if (
+      typeof email !== "string" ||
+      typeof password !== "string" ||
+      !email.trim() ||
+      !password
+    ) {
+      return res.status(400).json({
+        success: false,
+        message:
+          "Email and password are required",
+      });
+    }
+
+    const normalizedEmail =
+      email.trim().toLowerCase();
+
+    const user = await User.findOne({
+      email: normalizedEmail,
+    }).select("+googleId");
 
     if (
       !user ||
+      !user.password ||
       !(await bcrypt.compare(
         password,
         user.password
@@ -78,123 +48,194 @@ export const loginUser = async (req, res) => {
       });
     }
 
-    // Remove password from response
-    const userData = user.toObject();
-    delete userData.password;
-
-    res.json({
+    return res.json({
       success: true,
+
       token: generateToken(
         user._id,
-        user.role
+        user.role,
+        user.tokenVersion ?? 0
       ),
-      user: userData,
+
+      user: sanitizeUser(user),
     });
 
-  } catch (error) {
-    res.status(500).json({
+  } catch {
+    console.error("Login failed");
+
+    return res.status(500).json({
       success: false,
-      message: error.message,
+      message: "Unable to log in",
     });
   }
 };
 
-// Get Profile
+// ==========================================
+// GET PROFILE
+// ==========================================
+
 export const getProfile = async (req, res) => {
   try {
     const user = await User.findById(
       req.user.id
-    ).select("-password");
+    ).select("+googleId");
 
-    res.json({
+    if (!user) {
+      return res.status(404).json({
+        success: false,
+        message: "User not found",
+      });
+    }
+
+    return res.json({
       success: true,
-      user,
+      user: sanitizeUser(user),
     });
 
-  } catch (error) {
-    res.status(500).json({
+  } catch {
+    return res.status(500).json({
       success: false,
-      message: error.message,
+      message: "Unable to fetch profile",
     });
   }
 };
 
-// Update Profile
+// ==========================================
+// UPDATE PROFILE
+// ==========================================
+
 export const updateProfile = async (req, res) => {
   try {
-    const { name, phone } = req.body;
+    const { name, phone } =
+      req.body ?? {};
+
+    if (
+      typeof name !== "string" ||
+      !name.trim() ||
+      name.trim().length > 100 ||
+      (
+        phone !== undefined &&
+        (
+          typeof phone !== "string" ||
+          phone.length > 30
+        )
+      )
+    ) {
+      return res.status(400).json({
+        success: false,
+        message: "Invalid profile details",
+      });
+    }
 
     const user = await User.findByIdAndUpdate(
       req.user.id,
       {
-        name,
-        phone,
+        name: name.trim(),
+        phone: phone?.trim() || "",
       },
       {
         new: true,
+        runValidators: true,
       }
-    ).select("-password");
+    ).select("+googleId");
 
-    res.json({
+    if (!user) {
+      return res.status(404).json({
+        success: false,
+        message: "User not found",
+      });
+    }
+
+    return res.json({
       success: true,
-      user,
+      user: sanitizeUser(user),
     });
 
-  } catch (error) {
-    res.status(500).json({
+  } catch {
+    return res.status(500).json({
       success: false,
-      message: error.message,
+      message: "Unable to update profile",
     });
   }
 };
 
-// Add Address
+// ==========================================
+// ADD ADDRESS
+// ==========================================
+
 export const addAddress = async (req, res) => {
   try {
     const user = await User.findById(
       req.user.id
-    );
+    ).select("+googleId");
+
+    if (!user) {
+      return res.status(404).json({
+        success: false,
+        message: "User not found",
+      });
+    }
 
     user.addresses.push(req.body);
 
     await user.save();
 
-    res.json({
+    return res.json({
       success: true,
       addresses: user.addresses,
     });
 
-  } catch (error) {
-    res.status(500).json({
+  } catch {
+    return res.status(500).json({
       success: false,
-      message: error.message,
+      message: "Unable to add address",
     });
   }
 };
 
-// Delete Address
+// ==========================================
+// DELETE ADDRESS
+// ==========================================
+
 export const deleteAddress = async (req, res) => {
   try {
     const user = await User.findById(
       req.user.id
-    );
+    ).select("+googleId");
 
-    user.addresses = user.addresses.filter(
-      (address, index) =>
-        index !== Number(req.params.index)
-    );
+    if (!user) {
+      return res.status(404).json({
+        success: false,
+        message: "User not found",
+      });
+    }
+
+    const index = Number(req.params.index);
+
+    if (
+      !Number.isInteger(index) ||
+      index < 0 ||
+      index >= user.addresses.length
+    ) {
+      return res.status(400).json({
+        success: false,
+        message: "Invalid address index",
+      });
+    }
+
+    user.addresses.splice(index, 1);
 
     await user.save();
 
-    res.json({
+    return res.json({
       success: true,
       addresses: user.addresses,
     });
 
-  } catch (error) {
-    res.status(500).json({
+  } catch {
+    return res.status(500).json({
       success: false,
-      message: error.message,
+      message: "Unable to delete address",
     });
   }
 };

@@ -7,6 +7,7 @@ const categorySchema = new mongoose.Schema(
       required: true,
       unique: true,
       trim: true,
+      maxlength: 100,
     },
 
     slug: {
@@ -18,6 +19,7 @@ const categorySchema = new mongoose.Schema(
     image: {
       type: String,
       default: "",
+      maxlength: 2048,
     },
   },
   {

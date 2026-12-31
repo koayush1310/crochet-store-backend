@@ -1,149 +1,299 @@
 import Category from "../models/Category.js";
+
+import Product from "../models/Product.js";
+
 import slugify from "slugify";
 
-export const createCategory = async (
-  req,
-  res
+import {
+  CatalogError,
+  isValidId,
+  validateBody,
+  validateText,
+  validateImageUrl,
+  handleCatalogError,
+} from "../utils/catalogValidation.js";
+
+// ==========================================
+// VALIDATE CATEGORY DETAILS
+// ==========================================
+
+const validateCategoryInput = async (
+  body,
+  existingCategory = null
 ) => {
-  try {
-    const { name, image } = req.body;
+  validateBody(body);
 
-    const categoryExists =
-      await Category.findOne({ name });
+  const data = {};
 
-    if (categoryExists) {
-      return res.status(400).json({
-        success: false,
-        message:
-          "Category already exists",
-      });
-    }
+  const creating = !existingCategory;
 
-    const category =
-      await Category.create({
-        name,
-        slug: slugify(name, {
-          lower: true,
-        }),
-        image,
-      });
-
-    res.status(201).json({
-      success: true,
-      category,
-    });
-  } catch (error) {
-    res.status(500).json({
-      success: false,
-      message: error.message,
-    });
-  }
-};
-
-export const getCategories = async (
-  req,
-  res
-) => {
-  try {
-    const categories =
-      await Category.find().sort({
-        createdAt: -1,
-      });
-
-    res.json({
-      success: true,
-      categories,
-    });
-  } catch (error) {
-    res.status(500).json({
-      success: false,
-      message: error.message,
-    });
-  }
-};
-
-export const getCategoryById = async (
-  req,
-  res
-) => {
-  try {
-    const category =
-      await Category.findById(
-        req.params.id
-      );
-
-    if (!category) {
-      return res.status(404).json({
-        success: false,
-        message:
-          "Category not found",
-      });
-    }
-
-    res.json({
-      success: true,
-      category,
-    });
-  } catch (error) {
-    res.status(500).json({
-      success: false,
-      message: error.message,
-    });
-  }
-};
-
-export const updateCategory = async (
-  req,
-  res
-) => {
-  try {
-    const { name, image } = req.body;
-
-    const category =
-      await Category.findByIdAndUpdate(
-        req.params.id,
-        {
-          name,
-          slug: slugify(name, {
-            lower: true,
-          }),
-          image,
-        },
-        {
-          new: true,
-        }
-      );
-
-    res.json({
-      success: true,
-      category,
-    });
-  } catch (error) {
-    res.status(500).json({
-      success: false,
-      message: error.message,
-    });
-  }
-};
-
-export const deleteCategory = async (
-  req,
-  res
-) => {
-  try {
-    await Category.findByIdAndDelete(
-      req.params.id
+  if (
+    creating ||
+    Object.hasOwn(body, "name")
+  ) {
+    data.name = validateText(
+      body.name,
+      "Category name",
+      100
     );
 
-    res.json({
-      success: true,
-      message:
-        "Category deleted successfully",
-    });
-  } catch (error) {
-    res.status(500).json({
-      success: false,
-      message: error.message,
-    });
+    const duplicateQuery = {
+      name: data.name,
+    };
+
+    if (existingCategory) {
+      duplicateQuery._id = {
+        $ne: existingCategory._id,
+      };
+    }
+
+    const categoryExists =
+      await Category.findOne(
+        duplicateQuery
+      ).collation({
+        locale: "en",
+        strength: 2,
+      });
+
+    if (categoryExists) {
+      throw new CatalogError(
+        "Category already exists",
+        409
+      );
+    }
+
+    if (
+      creating ||
+      data.name !== existingCategory.name
+    ) {
+      data.slug = slugify(data.name, {
+        lower: true,
+        strict: true,
+        trim: true,
+      });
+
+      if (!data.slug) {
+        throw new CatalogError(
+          "Unable to generate category slug"
+        );
+      }
+    }
   }
+
+  if (Object.hasOwn(body, "image")) {
+    data.image =
+      body.image === ""
+        ? ""
+        : validateImageUrl(body.image);
+  }
+
+  if (Object.keys(data).length === 0) {
+    throw new CatalogError(
+      "No valid category fields provided"
+    );
+  }
+
+  return data;
 };
+
+// ==========================================
+// CREATE CATEGORY
+// ==========================================
+
+export const createCategory =
+  async (req, res) => {
+    try {
+      const data =
+        await validateCategoryInput(
+          req.body
+        );
+
+      const category =
+        await Category.create(data);
+
+      return res.status(201).json({
+        success: true,
+        category,
+      });
+
+    } catch (error) {
+      return handleCatalogError(
+        res,
+        error,
+        "Unable to create category"
+      );
+    }
+  };
+
+// ==========================================
+// GET ALL CATEGORIES
+// ==========================================
+
+export const getCategories =
+  async (req, res) => {
+    try {
+      const categories =
+        await Category.find().sort({
+          createdAt: -1,
+        });
+
+      return res.json({
+        success: true,
+        categories,
+      });
+
+    } catch (error) {
+      return handleCatalogError(
+        res,
+        error,
+        "Unable to fetch categories"
+      );
+    }
+  };
+
+// ==========================================
+// GET CATEGORY BY ID
+// ==========================================
+
+export const getCategoryById =
+  async (req, res) => {
+    try {
+      if (!isValidId(req.params.id)) {
+        throw new CatalogError(
+          "Invalid category ID"
+        );
+      }
+
+      const category =
+        await Category.findById(
+          req.params.id
+        );
+
+      if (!category) {
+        throw new CatalogError(
+          "Category not found",
+          404
+        );
+      }
+
+      return res.json({
+        success: true,
+        category,
+      });
+
+    } catch (error) {
+      return handleCatalogError(
+        res,
+        error,
+        "Unable to fetch category"
+      );
+    }
+  };
+
+// ==========================================
+// UPDATE CATEGORY
+// ==========================================
+
+export const updateCategory =
+  async (req, res) => {
+    try {
+      if (!isValidId(req.params.id)) {
+        throw new CatalogError(
+          "Invalid category ID"
+        );
+      }
+
+      const category =
+        await Category.findById(
+          req.params.id
+        );
+
+      if (!category) {
+        throw new CatalogError(
+          "Category not found",
+          404
+        );
+      }
+
+      const data =
+        await validateCategoryInput(
+          req.body,
+          category
+        );
+
+      category.set(data);
+
+      await category.save();
+
+      return res.json({
+        success: true,
+        category,
+      });
+
+    } catch (error) {
+      return handleCatalogError(
+        res,
+        error,
+        "Unable to update category"
+      );
+    }
+  };
+
+// ==========================================
+// DELETE CATEGORY
+// ==========================================
+
+export const deleteCategory =
+  async (req, res) => {
+    try {
+      if (!isValidId(req.params.id)) {
+        throw new CatalogError(
+          "Invalid category ID"
+        );
+      }
+
+      const category =
+        await Category.findById(
+          req.params.id
+        );
+
+      if (!category) {
+        throw new CatalogError(
+          "Category not found",
+          404
+        );
+      }
+
+      // Prevent orphaned product references
+
+      const productsExist =
+        await Product.exists({
+          category: category._id,
+        });
+
+      if (productsExist) {
+        throw new CatalogError(
+          "This category contains products. Move or delete its products before deleting the category.",
+          409
+        );
+      }
+
+      await Category.deleteOne({
+        _id: category._id,
+      });
+
+      return res.json({
+        success: true,
+
+        message:
+          "Category deleted successfully",
+      });
+
+    } catch (error) {
+      return handleCatalogError(
+        res,
+        error,
+        "Unable to delete category"
+      );
+    }
+  };

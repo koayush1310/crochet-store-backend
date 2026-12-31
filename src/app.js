@@ -1,4 +1,3 @@
-
 import express from "express";
 import cors from "cors";
 import morgan from "morgan";
@@ -19,75 +18,199 @@ import errorMiddleware from "./middleware/errorMiddleware.js";
 
 const app = express();
 
-// Reverse Proxy Configuration
-app.set("trust proxy", 1);
+// ==========================================
+// REVERSE PROXY CONFIGURATION
+// ==========================================
 
-// Security
+const proxyHops = Number(
+  process.env.TRUST_PROXY_HOPS || 0
+);
+
+if (
+  !Number.isSafeInteger(proxyHops) ||
+  proxyHops < 0
+) {
+  throw new Error(
+    "Invalid TRUST_PROXY_HOPS configuration"
+  );
+}
+
+app.set("trust proxy", proxyHops || false);
+
+// ==========================================
+// SECURITY HEADERS
+// ==========================================
+
 app.use(helmet());
 
-// CORS
-app.use(cors());
+// ==========================================
+// CORS CONFIGURATION
+// ==========================================
 
-// Request Logging
+if (!process.env.CLIENT_URL?.trim()) {
+  throw new Error(
+    "CLIENT_URL is not configured"
+  );
+}
+
+const allowedOrigins = new Set(
+  process.env.CLIENT_URL
+    .split(",")
+    .map((origin) => origin.trim())
+    .filter(Boolean)
+);
+
+app.use((req, res, next) => {
+  const origin = req.get("Origin");
+
+  if (origin && !allowedOrigins.has(origin)) {
+    return res.status(403).json({
+      success: false,
+      message: "Origin not allowed",
+    });
+  }
+
+  next();
+});
+
+app.use(
+  cors({
+    origin: (origin, callback) => {
+      callback(
+        null,
+        Boolean(
+          origin && allowedOrigins.has(origin)
+        )
+      );
+    },
+
+    methods: [
+      "GET",
+      "POST",
+      "PUT",
+      "PATCH",
+      "DELETE",
+      "OPTIONS",
+    ],
+
+    allowedHeaders: [
+      "Content-Type",
+      "Authorization",
+    ],
+  })
+);
+
+// ==========================================
+// REQUEST LOGGING
+// ==========================================
+
 app.use(morgan("dev"));
 
-// General Middleware
-app.use(express.json());
-app.use(express.urlencoded({ extended: true }));
+// ==========================================
+// GENERAL MIDDLEWARE
+// ==========================================
 
-// Health Check - Outside Rate Limiter
+app.use(express.json());
+
+app.use(
+  express.urlencoded({
+    extended: true,
+  })
+);
+
+// ==========================================
+// HEALTH CHECK
+// ==========================================
+
 app.get("/", (req, res) => {
   res.json({
     success: true,
-    message: "Crochet Store API Running",
+    message: "Custome & Co API Running",
   });
 });
 
-// General API Rate Limiter
+// ==========================================
+// GENERAL API RATE LIMITER
+// ==========================================
+
 const apiLimiter = rateLimit({
   windowMs: 15 * 60 * 1000,
+
   max: 1000,
+
   standardHeaders: true,
+
   legacyHeaders: false,
+
   message: {
     success: false,
-    message: "Too many requests. Please try again later.",
+    message:
+      "Too many requests. Please try again later.",
   },
 });
 
-// Login Rate Limiter
+// ==========================================
+// LOGIN RATE LIMITER
+// ==========================================
+
 const loginLimiter = rateLimit({
   windowMs: 15 * 60 * 1000,
+
   max: 20,
+
   skipSuccessfulRequests: true,
+
   standardHeaders: true,
+
   legacyHeaders: false,
+
   message: {
     success: false,
-    message: "Too many login attempts. Please try again after 15 minutes.",
+    message:
+      "Too many login attempts. Please try again after 15 minutes.",
   },
 });
 
-// Registration Rate Limiter
+// ==========================================
+// REGISTRATION RATE LIMITER
+// ==========================================
+
 const registerLimiter = rateLimit({
   windowMs: 60 * 60 * 1000,
+
   max: 10,
+
   standardHeaders: true,
+
   legacyHeaders: false,
+
   message: {
     success: false,
-    message: "Too many registration attempts. Please try again later.",
+    message:
+      "Too many registration attempts. Please try again later.",
   },
 });
 
-// Apply General Rate Limiter
+// ==========================================
+// APPLY RATE LIMITERS
+// ==========================================
+
 app.use("/api", apiLimiter);
 
-// Apply Authentication Rate Limiters
-app.post("/api/auth/login", loginLimiter);
-app.post("/api/auth/register", registerLimiter);
+app.post(
+  "/api/auth/login",
+  loginLimiter
+);
 
-// Routes
+app.post(
+  "/api/auth/register",
+  registerLimiter
+);
+
+// ==========================================
+// API ROUTES
+// ==========================================
+
 app.use("/api/auth", authRoutes);
 app.use("/api/categories", categoryRoutes);
 app.use("/api/products", productRoutes);
@@ -98,7 +221,10 @@ app.use("/api/reviews", reviewRoutes);
 app.use("/api/wishlist", wishlistRoutes);
 app.use("/api/contact", contactRoutes);
 
-// 404 Handler
+// ==========================================
+// 404 HANDLER
+// ==========================================
+
 app.use((req, res) => {
   res.status(404).json({
     success: false,
@@ -106,7 +232,10 @@ app.use((req, res) => {
   });
 });
 
-// Error Middleware
+// ==========================================
+// ERROR MIDDLEWARE
+// ==========================================
+
 app.use(errorMiddleware);
 
 export default app;
