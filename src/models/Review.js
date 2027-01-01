@@ -1,5 +1,24 @@
 import mongoose from "mongoose";
 
+const reviewImageSchema = new mongoose.Schema(
+  {
+    url: {
+      type: String,
+      required: true,
+      maxlength: 2048,
+    },
+
+    public_id: {
+      type: String,
+      required: true,
+      maxlength: 255,
+    },
+  },
+  {
+    _id: false,
+  }
+);
+
 const reviewSchema = new mongoose.Schema(
   {
     product: {
@@ -24,8 +43,7 @@ const reviewSchema = new mongoose.Schema(
       validate: {
         validator: Number.isInteger,
 
-        message:
-          "Rating must be a whole number",
+        message: "Rating must be a whole number",
       },
     },
 
@@ -34,6 +52,20 @@ const reviewSchema = new mongoose.Schema(
       required: true,
       trim: true,
       maxlength: 1000,
+    },
+
+    images: {
+      type: [reviewImageSchema],
+
+      default: [],
+
+      validate: {
+        validator: (images) =>
+          images.length <= 3,
+
+        message:
+          "A review cannot contain more than 3 images",
+      },
     },
   },
   {

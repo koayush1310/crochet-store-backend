@@ -185,145 +185,334 @@ export const createProduct =
 // GET PRODUCTS
 // ==========================================
 
-export const getProducts =
-  async (req, res) => {
-    try {
-      const rawPage = req.query.page;
+export const getProducts = async (req, res) => {
+  try {
+    const {
+      page: rawPage,
+      category,
+      keyword,
+      minPrice,
+      maxPrice,
+      minRating,
+      featured,
+      sort = "",
+    } = req.query;
 
-      if (
-        rawPage !== undefined &&
-        (
-          typeof rawPage !== "string" ||
-          !/^\d+$/.test(rawPage)
-        )
-      ) {
-        throw new CatalogError(
-          "Invalid page number"
-        );
-      }
+    // ==========================================
+    // PAGINATION VALIDATION
+    // ==========================================
 
-      const page =
-        rawPage === undefined
-          ? 1
-          : Number(rawPage);
+    if (
+      rawPage !== undefined &&
+      (
+        typeof rawPage !== "string" ||
+        !/^\d+$/.test(rawPage)
+      )
+    ) {
+      throw new CatalogError("Invalid page number");
+    }
 
-      if (
-        !Number.isInteger(page) ||
-        page < 1 ||
-        page > 1000
-      ) {
-        throw new CatalogError(
-          "Page must be between 1 and 1000"
-        );
-      }
+    const page =
+      rawPage === undefined
+        ? 1
+        : Number(rawPage);
 
-      const limit = 10;
-
-      const skip =
-        (page - 1) * limit;
-
-      const query = {};
-
-      // Category filter
-
-      if (
-        req.query.category !== undefined &&
-        req.query.category !== ""
-      ) {
-        if (!isValidId(req.query.category)) {
-          throw new CatalogError(
-            "Invalid category ID"
-          );
-        }
-
-        query.category =
-          req.query.category;
-      }
-
-      // Secure keyword search
-
-      if (
-        req.query.keyword !== undefined &&
-        req.query.keyword !== ""
-      ) {
-        if (
-          typeof req.query.keyword !== "string" ||
-          req.query.keyword.length > 80
-        ) {
-          throw new CatalogError(
-            "Invalid search keyword"
-          );
-        }
-
-        const keyword =
-          req.query.keyword.trim();
-
-        if (keyword) {
-          query.name = {
-            $regex: escapeRegex(keyword),
-            $options: "i",
-          };
-        }
-      }
-
-      // Sorting
-
-      const sort = req.query.sort ?? "";
-
-      let sortOption = {
-        createdAt: -1,
-        _id: -1,
-      };
-
-      if (sort === "price-low") {
-        sortOption = {
-          price: 1,
-          _id: 1,
-        };
-
-      } else if (sort === "price-high") {
-        sortOption = {
-          price: -1,
-          _id: -1,
-        };
-
-      } else if (sort !== "") {
-        throw new CatalogError(
-          "Invalid sort option"
-        );
-      }
-
-      const [products, total] =
-        await Promise.all([
-          Product.find(query)
-            .populate("category")
-            .sort(sortOption)
-            .skip(skip)
-            .limit(limit)
-            .maxTimeMS(5000),
-
-          Product.countDocuments(query)
-            .maxTimeMS(5000),
-        ]);
-
-      return res.json({
-        success: true,
-
-        page,
-
-        totalPages: Math.ceil(total / limit),
-
-        products,
-      });
-
-    } catch (error) {
-      return handleCatalogError(
-        res,
-        error,
-        "Unable to fetch products"
+    if (
+      !Number.isInteger(page) ||
+      page < 1 ||
+      page > 1000
+    ) {
+      throw new CatalogError(
+        "Page must be between 1 and 1000"
       );
     }
-  };
+
+    const limit = 10;
+    const skip = (page - 1) * limit;
+
+    const query = {};
+
+    // ==========================================
+    // CATEGORY FILTER
+    // ==========================================
+
+    if (
+      category !== undefined &&
+      category !== ""
+    ) {
+      if (
+        typeof category !== "string" ||
+        !isValidId(category)
+      ) {
+        throw new CatalogError(
+          "Invalid category ID"
+        );
+      }
+
+      query.category = category;
+    }
+
+    // ==========================================
+    // SECURE KEYWORD SEARCH
+    // ==========================================
+
+    if (keyword !== undefined && keyword !== "") {
+      if (
+        typeof keyword !== "string" ||
+        keyword.length > 80
+      ) {
+        throw new CatalogError(
+          "Invalid search keyword"
+        );
+      }
+
+      const searchTerm = keyword.trim();
+
+      if (searchTerm) {
+        const safeKeyword = escapeRegex(searchTerm);
+
+        query.$or = [
+          {
+            name: {
+              $regex: safeKeyword,
+              $options: "i",
+            },
+          },
+          {
+            description: {
+              $regex: safeKeyword,
+              $options: "i",
+            },
+          },
+        ];
+      }
+    }
+
+    // ==========================================
+    // PRICE FILTER
+    // ==========================================
+
+    const parsePrice = (value, label) => {
+      if (
+        typeof value !== "string" ||
+        !/^\d{1,12}(\.\d{1,2})?$/.test(value)
+      ) {
+        throw new CatalogError(
+          `Invalid ${label}`
+        );
+      }
+
+      const price = Number(value);
+
+      if (
+        !Number.isFinite(price) ||
+        price < 0
+      ) {
+        throw new CatalogError(
+          `Invalid ${label}`
+        );
+      }
+
+      return price;
+    };
+
+    const minimum =
+      minPrice !== undefined && minPrice !== ""
+        ? parsePrice(minPrice, "minimum price")
+        : undefined;
+
+    const maximum =
+      maxPrice !== undefined && maxPrice !== ""
+        ? parsePrice(maxPrice, "maximum price")
+        : undefined;
+
+    if (
+      minimum !== undefined &&
+      maximum !== undefined &&
+      minimum > maximum
+    ) {
+      throw new CatalogError(
+        "Minimum price cannot exceed maximum price"
+      );
+    }
+
+    if (
+      minimum !== undefined ||
+      maximum !== undefined
+    ) {
+      query.price = {};
+
+      if (minimum !== undefined) {
+        query.price.$gte = minimum;
+      }
+
+      if (maximum !== undefined) {
+        query.price.$lte = maximum;
+      }
+    }
+
+    // ==========================================
+    // RATING FILTER
+    // ==========================================
+
+    if (
+      minRating !== undefined &&
+      minRating !== ""
+    ) {
+      if (
+        typeof minRating !== "string" ||
+        !/^[1-5]$/.test(minRating)
+      ) {
+        throw new CatalogError(
+          "Rating must be between 1 and 5"
+        );
+      }
+
+      query.rating = {
+        $gte: Number(minRating),
+      };
+
+      // Only include products with actual reviews
+
+      query.numReviews = {
+        $gt: 0,
+      };
+    }
+
+    // ==========================================
+    // FEATURED FILTER
+    // ==========================================
+
+    if (
+      featured !== undefined &&
+      featured !== ""
+    ) {
+      if (
+        featured !== "true" &&
+        featured !== "false"
+      ) {
+        throw new CatalogError(
+          "Invalid featured filter"
+        );
+      }
+
+      query.featured = featured === "true";
+    }
+
+    // ==========================================
+    // SORT OPTIONS
+    // ==========================================
+
+    const sortOptions = {
+      "": {
+        createdAt: -1,
+        _id: -1,
+      },
+
+      newest: {
+        createdAt: -1,
+        _id: -1,
+      },
+
+      oldest: {
+        createdAt: 1,
+        _id: 1,
+      },
+
+      "price-low": {
+        price: 1,
+        _id: 1,
+      },
+
+      "price-high": {
+        price: -1,
+        _id: -1,
+      },
+
+      "name-az": {
+        name: 1,
+        _id: 1,
+      },
+
+      "name-za": {
+        name: -1,
+        _id: 1,
+      },
+
+      rating: {
+        rating: -1,
+        numReviews: -1,
+        _id: 1,
+      },
+
+      reviews: {
+        numReviews: -1,
+        rating: -1,
+        _id: 1,
+      },
+    };
+
+    if (
+      typeof sort !== "string" ||
+      !Object.hasOwn(sortOptions, sort)
+    ) {
+      throw new CatalogError(
+        "Invalid sort option"
+      );
+    }
+
+    // ==========================================
+    // DATABASE QUERY
+    // ==========================================
+
+    const productQuery = Product.find(query)
+      .populate("category")
+      .sort(sortOptions[sort])
+      .skip(skip)
+      .limit(limit)
+      .maxTimeMS(5000);
+
+    // Case-insensitive alphabetical sorting
+
+    if (
+      sort === "name-az" ||
+      sort === "name-za"
+    ) {
+      productQuery.collation({
+        locale: "en",
+        strength: 2,
+      });
+    }
+
+    const [products, total] = await Promise.all([
+      productQuery,
+
+      Product.countDocuments(query)
+        .maxTimeMS(5000),
+    ]);
+
+    return res.json({
+      success: true,
+
+      page,
+
+      total,
+
+      limit,
+
+      totalPages: Math.ceil(total / limit),
+
+      products,
+    });
+
+  } catch (error) {
+    return handleCatalogError(
+      res,
+      error,
+      "Unable to fetch products"
+    );
+  }
+};
 
 // ==========================================
 // GET PRODUCT BY ID

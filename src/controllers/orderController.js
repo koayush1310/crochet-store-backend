@@ -276,7 +276,7 @@ export const createOrder = async (req, res) => {
     // using verified server-side values
 
     let message =
-      "🧶 Custome & Co Order\n\n";
+      "🧶 Customé & Co Order\n\n";
 
     message += `Order ID: ${orderId}\n\n`;
 
