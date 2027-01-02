@@ -1,10 +1,8 @@
-
 import express from "express";
 import cors from "cors";
 import morgan from "morgan";
 import helmet from "helmet";
-import rateLimit, { ipKeyGenerator } from "express-rate-limit";
-import { createHmac, randomBytes } from "node:crypto";
+import rateLimit from "express-rate-limit";
 
 import authRoutes from "./routes/authRoutes.js";
 import categoryRoutes from "./routes/categoryRoutes.js";
@@ -44,80 +42,6 @@ app.set("trust proxy", proxyHops || false);
 // ==========================================
 
 app.use(helmet());
-
-// ==========================================
-// TEMPORARY PRODUCTION PROXY DIAGNOSTICS
-// ==========================================
-
-const diagnosticSecret = randomBytes(32);
-
-const fingerprint = (value) => {
-  if (!value) return null;
-
-  return createHmac("sha256", diagnosticSecret)
-    .update(String(value))
-    .digest("hex")
-    .slice(0, 16);
-};
-
-console.log(
-  "Configured trusted proxy hops:",
-  app.get("trust proxy")
-);
-
-app.use((req, res, next) => {
-  const testId = req.query.test;
-
-  if (
-    req.method === "GET" &&
-    req.path === "/api/categories" &&
-    ["A1", "A2", "B1", "B2"].includes(testId)
-  ) {
-    const cloudflareIP = req.get("cf-connecting-ip");
-
-    const forwardedFor = (
-      req.get("x-forwarded-for") || ""
-    )
-      .split(",")
-      .map((ip) => ip.trim())
-      .filter(Boolean);
-
-    res.once("finish", () => {
-      console.log("PRODUCTION_PROXY_DIAGNOSTICS", {
-        testId,
-        trustProxy: app.get("trust proxy"),
-        detectedIP: fingerprint(req.ip),
-
-        rateLimitKey: fingerprint(
-          req.ip ? ipKeyGenerator(req.ip) : null
-        ),
-
-        cloudflareIP: fingerprint(cloudflareIP),
-
-        ipMatches: Boolean(
-          cloudflareIP && req.ip === cloudflareIP
-        ),
-
-        forwardedCount: forwardedFor.length,
-        forwardedIPs: forwardedFor.map(fingerprint),
-
-        remoteAddress: fingerprint(
-          req.socket.remoteAddress
-        ),
-
-        statusCode: res.statusCode,
-
-        rateLimitRemaining:
-          res.getHeader("ratelimit-remaining"),
-
-        rateLimitReset:
-          res.getHeader("ratelimit-reset"),
-      });
-    });
-  }
-
-  next();
-});
 
 // ==========================================
 // CORS CONFIGURATION
