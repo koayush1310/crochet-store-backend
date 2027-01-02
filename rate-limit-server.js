@@ -29,6 +29,24 @@ app.set("trust proxy", proxyHops || false);
 app.use(helmet());
 
 // ==========================================
+// TEMPORARY PROXY DIAGNOSTICS
+// ==========================================
+
+app.use((req, res, next) => {
+  if (req.path === "/api/categories") {
+    console.log("PROXY_DIAGNOSTICS", {
+      trustProxy: app.get("trust proxy"),
+      detectedIP: req.ip,
+      trustedIPs: req.ips,
+      forwardedFor: req.get("x-forwarded-for"),
+      remoteAddress: req.socket.remoteAddress,
+    });
+  }
+
+  next();
+});
+
+// ==========================================
 // HEALTH CHECK
 // ==========================================
 
