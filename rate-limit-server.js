@@ -28,10 +28,7 @@ app.set("trust proxy", proxyHops || false);
 
 app.use(helmet());
 
-// ==========================================
 // TEMPORARY PROXY DIAGNOSTICS
-// ==========================================
-
 app.use((req, res, next) => {
   if (req.path === "/api/categories") {
     console.log("PROXY_DIAGNOSTICS", {
@@ -39,6 +36,7 @@ app.use((req, res, next) => {
       detectedIP: req.ip,
       trustedIPs: req.ips,
       forwardedFor: req.get("x-forwarded-for"),
+      cloudflareIP: req.get("cf-connecting-ip"),
       remoteAddress: req.socket.remoteAddress,
     });
   }
